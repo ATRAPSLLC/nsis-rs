@@ -99,7 +99,10 @@ fn by_operands(mnemonic: &str, values: &[i32; 6]) -> Option<ScriptCommand> {
         // The directory becomes `$OUTDIR` only for `SetOutPath`.
         "EW_CREATEDIR" if v1 != 0 => One("SetOutPath"),
         "EW_CREATEDIR" => One("CreateDirectory"),
-        // A flag instruction names its flag by index.
+        // A flag instruction names its flag by index, in the operand its
+        // layout keeps it in (`info.rs`): the first of `EW_SETFLAG`'s, the
+        // third of `EW_IFFLAG`'s (after its two jumps), the second of
+        // `EW_GETFLAG`'s (after the variable it writes).
         "EW_SETFLAG" => match flag_of(v0) {
             Some(ExecFlag::Silent) => One("SetSilent"),
             Some(ExecFlag::AlterRegView) => One("SetRegView"),
@@ -113,7 +116,7 @@ fn by_operands(mnemonic: &str, values: &[i32; 6]) -> Option<ScriptCommand> {
             Some(ExecFlag::ExecError) => One("SetErrors"),
             _ => Internal,
         },
-        "EW_IFFLAG" => match flag_of(v0) {
+        "EW_IFFLAG" => match flag_of(v2) {
             Some(ExecFlag::Silent) => One("IfSilent"),
             Some(ExecFlag::Rtl) => One("IfRtlLanguage"),
             Some(ExecFlag::AlterRegView) => One("IfAltRegView"),
@@ -123,7 +126,7 @@ fn by_operands(mnemonic: &str, values: &[i32; 6]) -> Option<ScriptCommand> {
             Some(ExecFlag::ExecReboot) => One("IfRebootFlag"),
             _ => Internal,
         },
-        "EW_GETFLAG" => match flag_of(v0) {
+        "EW_GETFLAG" => match flag_of(v1) {
             Some(ExecFlag::InstdirError) => One("GetInstDirError"),
             Some(ExecFlag::AlterRegView) => One("GetRegView"),
             Some(ExecFlag::AllUserVar) => One("GetShellVarContext"),
@@ -383,9 +386,10 @@ mod tests {
         assert!(reserved.alternatives().is_empty());
     }
 
-    /// **A flag instruction names the command of the flag it carries.** One
-    /// opcode sets silence, the registry view, the shell context and the error
-    /// flag, and the error flag's own two commands differ by the value set.
+    /// **A flag instruction names the command of the flag it carries**, read
+    /// from the operand its layout keeps the flag in. One opcode sets silence,
+    /// the registry view, the shell context and the error flag, and the error
+    /// flag's own two commands differ by the value set.
     #[test]
     fn a_flag_instruction_names_its_flags_command() {
         let set = |flag: ExecFlag, value: i32| {
@@ -395,9 +399,26 @@ mod tests {
         assert_eq!(set(ExecFlag::AlterRegView, 0), Some("SetRegView"));
         assert_eq!(set(ExecFlag::ExecError, 0), Some("ClearErrors"));
         assert_eq!(set(ExecFlag::ExecError, 1), Some("SetErrors"));
+        // `EW_IFFLAG` is `jump_set, jump_clear, flag, mask`: `IfAbort label`
+        // as the compiler writes it, every mask bit set to leave the flag
+        // be. Its jump operands are instruction numbers, which a reading of
+        // the flag from the first operand took for a flag.
+        let test = |jump: i32, flag: ExecFlag| {
+            command("EW_IFFLAG", [jump, 0, flag as i32, -1, 0, 0]).shown()
+        };
+        assert_eq!(test(13, ExecFlag::Abort), Some("IfAbort"));
         assert_eq!(
-            command("EW_IFFLAG", [ExecFlag::Abort as i32, 0, 0, 0, 0, 0]).shown(),
-            Some("IfAbort")
+            test(ExecFlag::Silent as i32, ExecFlag::ExecError),
+            Some("IfErrors")
+        );
+        // `EW_GETFLAG` is `output, flag`: the variable it writes is no flag.
+        let get = |output: i32, flag: ExecFlag| {
+            command("EW_GETFLAG", [output, flag as i32, 0, 0, 0, 0]).shown()
+        };
+        assert_eq!(get(0, ExecFlag::ErrorLevel), Some("GetErrorLevel"));
+        assert_eq!(
+            get(ExecFlag::AlterRegView as i32, ExecFlag::InstdirError),
+            Some("GetInstDirError")
         );
     }
 
