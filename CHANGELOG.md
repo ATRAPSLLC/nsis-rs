@@ -5,6 +5,33 @@ All notable changes to the `nsis` crate are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2] - 2026-11-29
+
+### Added
+
+- `NsisInstallerBuilder::with_overlay_offset` starts parsing from an overlay
+  offset the caller already knows, such as from its own PE parser, instead of
+  reading the PE headers again. `with_first_header_overlay_offset` reads the
+  first header at a known offset within the overlay instead of scanning for
+  it. An offset past the overlay is `Error::SignatureNotFound`, and one that
+  does not hold a first header is the error `FirstHeader::parse` gives it.
+- `PeOverlay::new` builds the overlay view from a known offset, and
+  `PeOverlay` is `Clone`.
+- `ExtractedFile::length_prefix` is public: whether the file's data is
+  compressed, and its stored size.
+
+### Fixed
+
+- `script_command` read the flag of `EW_IFFLAG` and `EW_GETFLAG` from the
+  wrong operand. `EW_IFFLAG` keeps its two jumps first and the flag third,
+  and `EW_GETFLAG` keeps the variable it writes first and the flag second;
+  both were read as if the flag came first, the way `EW_SETFLAG` stores it.
+  An `IfAbort`, `IfErrors` or `IfSilent` was named after whatever flag its
+  jump target's instruction number happened to index, or `Internal` past the
+  last flag, and a `GetErrorLevel` or `GetInstDirError` after the index of
+  the variable it writes. Each is now named from the operand that holds the
+  flag.
+
 ## [0.6.1] - 2026-11-12
 
 ### Added
@@ -602,6 +629,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release of the `nsis` crate.
 
+[0.6.2]: https://github.com/ATRAPSLLC/nsis-rs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/ATRAPSLLC/nsis-rs/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ATRAPSLLC/nsis-rs/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ATRAPSLLC/nsis-rs/compare/v0.4.1...v0.5.0
