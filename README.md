@@ -9,7 +9,8 @@ Built for **malware analysis** and **reverse engineering**.
 
 ## Features
 
-- Parse PE overlay to locate NSIS data appended after PE sections
+- Parse PE overlay to locate NSIS data appended after PE sections, or start
+  from an overlay or first-header offset the caller already knows
 - Decompress header blocks (deflate, bzip2, LZMA) in solid and non-solid modes
 - Iterate sections, pages, bytecode entries, language tables, and embedded files
 - Decode NSIS string tables (ANSI, Unicode, Jim Park fork encoding) with variable and shell folder resolution
