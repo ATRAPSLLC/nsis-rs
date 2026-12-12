@@ -5,6 +5,37 @@ All notable changes to the `nsis` crate are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.3] - 2026-12-11
+
+### Added
+
+- `DataChunk` reads one length-prefixed payload of the data block, the way
+  `exec.c` reads every payload a script names by offset
+  (`GetCompressedDataFromDataBlock`): a 4-byte prefix, bit 31 set for a
+  compressed payload and the low 31 bits its size, then the payload. It
+  offers `offset`, `length_prefix`, `is_compressed`, `data` and
+  `decompress`, and reads from the file or the decompressed solid stream as
+  the installer stores it. `ExtractedFile::chunk` returns a file's chunk.
+- `RegWrite::binary` returns the bytes a `WriteRegBin` writes: the
+  data-block chunk its operand names. It is `None` for every other value
+  type. A binary write's data operand is an offset, not a string, so
+  `RegWrite::data` names whatever string happens to sit at that offset.
+
+### Fixed
+
+- In a solid installer whose stream stopped at the decompression budget or
+  failed to decode, `Uninstaller::decompress` reported a bounds error
+  (`uninstaller icon data length prefix`) that reads like corrupt input. It
+  now reports why the stream stopped, `Error::OutputTooLarge` or the decode
+  error, as `ExtractedFile::decompress` already did.
+
+### Changed
+
+- Files, uninstallers and binary registry writes all read their payloads
+  through `DataChunk`. A payload out of bounds is now a `TooShort` error with
+  the context `data block length prefix` or `data block payload`, in place
+  of the file- and uninstaller-specific contexts.
+
 ## [0.6.2] - 2026-11-29
 
 ### Added
@@ -629,6 +660,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release of the `nsis` crate.
 
+[0.6.3]: https://github.com/ATRAPSLLC/nsis-rs/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/ATRAPSLLC/nsis-rs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/ATRAPSLLC/nsis-rs/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ATRAPSLLC/nsis-rs/compare/v0.5.0...v0.6.0
