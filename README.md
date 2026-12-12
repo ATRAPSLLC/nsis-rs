@@ -24,7 +24,7 @@ Built for **malware analysis** and **reverse engineering**.
   whether it can end the script and whether it acts outside the script
 - High-level analysis iterators for security-relevant operations:
   plugin calls, process execution, registry modifications, shortcut creation, uninstaller stubs
-- Extract and decompress embedded files
+- Extract and decompress embedded files, uninstallers and the bytes `WriteRegBin` writes
 - Zero-copy view types - the only heap allocations are for decompressed data and decoded strings
 - `#![deny(unsafe_code)]`
 
@@ -89,7 +89,14 @@ for cmd in installer.exec_commands() {
 
 // Registry operations (read, write, delete)
 for op in installer.registry_ops() {
-    println!("{:?}", op.unwrap());
+    let op = op.unwrap();
+    println!("{op:?}");
+    // A WriteRegBin's bytes are a data-block chunk, not a string
+    if let nsis::RegistryOp::Write(w) = &op
+        && let Some(chunk) = w.binary()
+    {
+        println!("  bytes: {:02x?}", chunk.decompress().unwrap());
+    }
 }
 
 // Shortcut creation and embedded uninstallers
