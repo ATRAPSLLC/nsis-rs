@@ -119,7 +119,7 @@ mod util;
 
 pub use error::Error;
 pub use installer::{
-    BasicBlock, BranchCondition, Callback, ControlFlowEdge, ControlFlowTarget, EdgeKind,
+    BasicBlock, BranchCondition, Callback, ControlFlowEdge, ControlFlowTarget, DataChunk, EdgeKind,
     ExecCommand, ExecIter, ExecOp, ExtractedFile, FileIter, Instruction, InstructionIter,
     NsisInstaller, NsisInstallerBuilder, PageHandler, PluginCall, PluginCallIter, RegDelete,
     RegRead, RegValueType, RegWrite, RegistryIter, RegistryOp, ScriptAnalysis,

@@ -40,9 +40,8 @@
 use core::fmt;
 
 use crate::{
-    decompress::{self, CompressionMode},
     error::Error,
-    installer::{ExtractedFile, NsisInstaller},
+    installer::{DataChunk, ExtractedFile, NsisInstaller},
     nsis::entry::{Entry, EntryIter},
     opcode::{self, Nsis2SubVersion},
     strings::{NsisString, StringSegment, starts_with_drive_letter},
@@ -358,9 +357,22 @@ impl<'a> RegWrite<'a> {
     /// For [`RegValueType::Str`], [`RegValueType::ExpandStr`], and
     /// [`RegValueType::MultiStr`], this is the string data. For
     /// [`RegValueType::Dword`], the string contains the numeric value.
-    /// For [`RegValueType::Bin`], this is an offset into the data block.
+    /// For [`RegValueType::Bin`] the operand is an offset into the data
+    /// block, not a string: read as one it names whatever string sits at that
+    /// offset. Read a binary write's bytes with [`binary`](Self::binary).
     pub fn data(&self) -> Result<NsisString, Error> {
         self.installer.read_string(self.entry.offset(3))
+    }
+
+    /// Returns the bytes a `WriteRegBin` writes: the data-block chunk its
+    /// operand names, as `exec.c` reads it
+    /// (`GetCompressedDataFromDataBlockToMemory`).
+    ///
+    /// `None` for every other value type, whose data is a string
+    /// ([`data`](Self::data)).
+    pub fn binary(&self) -> Option<DataChunk<'a>> {
+        (self.reg_type() == RegValueType::Bin)
+            .then(|| DataChunk::new(self.installer, self.entry.offset(3) as u32))
     }
 
     /// Returns the registry value type.
@@ -594,28 +606,11 @@ impl<'a> Uninstaller<'a> {
     ///    4-byte NSIS length prefix.
     /// 2. The NSIS overlay data, with its own 4-byte length prefix.
     ///
-    /// This method skips the icon data and returns the overlay bytes.
+    /// This method skips the icon data and returns the overlay bytes, still
+    /// compressed if the overlay is. Empty when either chunk lies outside the
+    /// data.
     pub fn data(&self) -> &[u8] {
-        let source = self.data_source();
-        let Some(overlay_offset) = self.overlay_offset() else {
-            return &[];
-        };
-        let Some(slice) = source.get(overlay_offset..) else {
-            return &[];
-        };
-        if slice.len() < 4 {
-            return &[];
-        }
-        let Ok((_, size)) = decompress::read_length_prefix(slice) else {
-            return &[];
-        };
-        let Some(start) = overlay_offset.checked_add(4) else {
-            return &[];
-        };
-        let Some(end) = start.checked_add(size as usize) else {
-            return &[];
-        };
-        source.get(start..end).unwrap_or(&[])
+        self.overlay().map(|overlay| overlay.data()).unwrap_or(&[])
     }
 
     /// Decompresses the uninstaller stub and returns its content.
@@ -624,62 +619,14 @@ impl<'a> Uninstaller<'a> {
     /// icon/patch data followed by the NSIS overlay. This method skips the
     /// icon data and decompresses the overlay, then prepends the PE stub
     /// from the original installer to produce a complete uninstaller PE.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if either chunk is out of bounds or decompression
+    /// fails. In a solid installer whose stream ended early, the error is the
+    /// reason it ended, as [`ExtractedFile::decompress`] reports it.
     pub fn decompress(&self) -> Result<Vec<u8>, Error> {
-        let source = self.data_source();
-        let overlay_offset = self.overlay_offset().ok_or(Error::TooShort {
-            expected: 4,
-            actual: 0,
-            context: "uninstaller icon data length prefix",
-        })?;
-
-        let slice = source.get(overlay_offset..).ok_or(Error::TooShort {
-            expected: overlay_offset.saturating_add(4),
-            actual: source.len(),
-            context: "uninstaller overlay length prefix",
-        })?;
-        if slice.len() < 4 {
-            return Err(Error::TooShort {
-                expected: overlay_offset.saturating_add(4),
-                actual: source.len(),
-                context: "uninstaller overlay length prefix",
-            });
-        }
-        let (is_compressed, size) =
-            decompress::read_length_prefix(slice).map_err(|_| Error::TooShort {
-                expected: 4,
-                actual: 0,
-                context: "uninstaller overlay length prefix",
-            })?;
-
-        let start = overlay_offset.checked_add(4).ok_or(Error::TooShort {
-            expected: usize::MAX,
-            actual: source.len(),
-            context: "uninstaller overlay overflow",
-        })?;
-        let end = start.checked_add(size as usize).ok_or(Error::TooShort {
-            expected: usize::MAX,
-            actual: source.len(),
-            context: "uninstaller overlay overflow",
-        })?;
-        let payload = source.get(start..end).ok_or(Error::TooShort {
-            expected: end,
-            actual: source.len(),
-            context: "uninstaller overlay payload",
-        })?;
-
-        let overlay_data = if !is_compressed {
-            payload.to_vec()
-        } else {
-            // Unknown decompressed size: stream to the EOS marker, capped at the
-            // installer's budget. `None` (not a fixed size) so lzma-rs honors
-            // the EOS marker instead of rejecting it.
-            decompress::decompress_block(
-                payload,
-                self.installer.compression(),
-                decompress::DecodeLimit::Capped(self.installer.max_decompressed_size()),
-            )?
-            .data
-        };
+        let overlay_data = self.overlay()?.decompress()?;
 
         // Prepend the PE stub from the original file.
         let pe_stub_size = self.installer.first_header_file_offset();
@@ -699,42 +646,13 @@ impl<'a> Uninstaller<'a> {
         &self.entry
     }
 
-    /// Returns the byte offset within the data source where the NSIS overlay
-    /// starts (after skipping the icon/patch data entry).
-    fn overlay_offset(&self) -> Option<usize> {
-        let source = self.data_source();
-        let offset = self.source_offset();
-        let slice = source.get(offset..)?;
-        if slice.len() < 4 {
-            return None;
-        }
-        let (_, icon_size) = decompress::read_length_prefix(slice).ok()?;
-        // Skip: 4-byte prefix + icon data.
-        let after_icon = offset.checked_add(4)?.checked_add(icon_size as usize)?;
-        let after_with_prefix = after_icon.checked_add(4)?;
-        if after_with_prefix <= source.len() {
-            Some(after_icon)
-        } else {
-            None
-        }
-    }
-
-    fn data_source(&self) -> &[u8] {
-        if self.installer.compression_mode() == CompressionMode::Solid {
-            self.installer.solid_data()
-        } else {
-            self.installer.file_data()
-        }
-    }
-
-    fn source_offset(&self) -> usize {
-        if self.installer.compression_mode() == CompressionMode::Solid {
-            self.data_offset().max(0) as usize
-        } else {
-            self.installer
-                .data_block_offset()
-                .saturating_add(self.data_offset().max(0) as usize)
-        }
+    /// Returns the overlay's chunk: the one stored after the icon/patch chunk
+    /// at [`data_offset`](Self::data_offset).
+    fn overlay(&self) -> Result<DataChunk<'a>, Error> {
+        // A negative offset is malformed; read it as the start of the data
+        // block, as this always has.
+        let icon = DataChunk::new(self.installer, self.data_offset().max(0).cast_unsigned());
+        icon.following()
     }
 }
 

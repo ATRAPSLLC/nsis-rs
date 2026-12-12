@@ -11,6 +11,7 @@
 
 pub mod analysis;
 pub mod callback;
+mod datablock;
 mod files;
 mod nsisinstaller;
 pub mod script;
@@ -21,6 +22,7 @@ pub use analysis::{
     ShortcutIter, Uninstaller, UninstallerIter,
 };
 pub use callback::Callback;
+pub use datablock::DataChunk;
 pub use files::{ExtractedFile, FileIter};
 pub use nsisinstaller::{NsisInstaller, NsisInstallerBuilder, SolidStatus};
 pub use script::{

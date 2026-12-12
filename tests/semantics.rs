@@ -18,7 +18,7 @@
 
 use nsis::{
     Access, ControlFlowTarget, ExecFlag, HiddenVariables, NsisInstaller, ParamLayout, ParamType,
-    StackEffect, Termination, nsis::Entry,
+    RegValueType, RegistryOp, StackEffect, Termination, nsis::Entry,
 };
 
 fn parse_fixture(name: &str) -> NsisInstaller<'static> {
@@ -398,4 +398,35 @@ fn the_semantics_fixture_reads_as_the_runtime_runs_it() {
         find(&all, "EW_WRITEUNINSTALLER", |_| true).types[3],
         ParamType::String
     );
+}
+
+/// **A `WriteRegBin` writes the bytes of its data-block chunk.** Its data
+/// operand is an offset into the data block, so `data()` read as a string
+/// names whatever string sits there; `binary()` reads the chunk `exec.c`
+/// reads. The oracle is `semantics.nsi`: `WriteRegBin ... "Bin" 0102030405`.
+/// The string write beside it has no chunk.
+#[test]
+fn a_binary_registry_write_reads_its_data_block_chunk() {
+    let inst = parse_fixture("semantics.exe");
+    let writes: Vec<_> = inst
+        .registry_ops()
+        .filter_map(|op| match op.ok()? {
+            RegistryOp::Write(w) => Some(w),
+            _ => None,
+        })
+        .collect();
+    let named = |name: &str| {
+        writes
+            .iter()
+            .find(|w| w.value_name().is_ok_and(|n| n.to_string() == name))
+            .unwrap_or_else(|| panic!("semantics.exe writes {name}"))
+    };
+    let binary = named("Bin");
+    assert_eq!(binary.reg_type(), RegValueType::Bin);
+    let chunk = binary.binary().expect("a binary write names a chunk");
+    assert_eq!(
+        chunk.decompress().expect("the chunk reads"),
+        [0x01, 0x02, 0x03, 0x04, 0x05]
+    );
+    assert!(named("Str").binary().is_none());
 }

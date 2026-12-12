@@ -15,6 +15,7 @@
 
 use nsis::{
     Error, Instruction, NsisInstaller, SolidStatus,
+    decompress::CompressionMode,
     header::firstheader::FirstHeader,
     nsis::Entry,
     opcode::{
@@ -721,7 +722,7 @@ fn first_file_end(inst: &NsisInstaller<'_>) -> usize {
 fn budget_truncation_reports_the_budget_not_a_bounds_error() {
     // Regression for the reported behaviour: an over-budget solid installer
     // parsed successfully but every file failed with
-    //   "file data payload: expected at least 75497476 bytes, got 67104998"
+    //   "data block payload: expected at least 75497476 bytes, got 67104998"
     // which reads like data corruption rather than an exhausted budget.
     let full = parse_fixture("lzma_solid.exe");
     assert!(full.files().count() >= 2, "fixture needs two files");
@@ -773,6 +774,44 @@ fn truncated_solid_decompress_reports_the_budget() {
     ));
     for result in inst.files() {
         assert!(matches!(result, Err(Error::OutputTooLarge { limit: 16 })));
+    }
+}
+
+#[test]
+fn truncated_solid_uninstaller_reports_the_budget() {
+    // The uninstaller is read from the same solid stream as the files, so a
+    // budget that cuts the stream before it must name the budget too, not
+    // report a bounds error that reads like corrupt input.
+    let full = parse_fixture("full_featured.exe");
+    assert_eq!(full.compression_mode(), CompressionMode::Solid);
+    assert!(
+        full.uninstallers()
+            .next()
+            .unwrap()
+            .unwrap()
+            .decompress()
+            .is_ok(),
+        "the uninstaller extracts within the default budget"
+    );
+
+    let data = fixture_bytes("full_featured.exe");
+    let inst = NsisInstaller::builder(data)
+        .max_decompressed_size(16)
+        .parse()
+        .expect("header parsing must still succeed");
+    // `uninstallers()` also passes on the over-budget files' errors, so take
+    // the uninstaller from the instruction walk directly.
+    let uninstaller = inst
+        .instructions()
+        .find_map(|i| match i {
+            Ok(Instruction::Uninstaller(u)) => Some(u),
+            _ => None,
+        })
+        .expect("full_featured.exe writes an uninstaller");
+    assert!(uninstaller.data().is_empty());
+    match uninstaller.decompress() {
+        Err(Error::OutputTooLarge { limit }) => assert_eq!(limit, 16),
+        other => panic!("expected OutputTooLarge, got {other:?}"),
     }
 }
 
