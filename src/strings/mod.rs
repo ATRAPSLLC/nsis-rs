@@ -645,6 +645,12 @@ impl<'a> StringTable<'a> {
         self.internal_vars
     }
 
+    /// Returns the byte offset of the string table within the header block.
+    #[inline]
+    pub fn base(&self) -> usize {
+        self.base
+    }
+
     /// Returns the header block these strings live in.
     #[inline]
     pub(crate) fn bytes(&self) -> &'a [u8] {
@@ -653,7 +659,7 @@ impl<'a> StringTable<'a> {
 
     /// Returns the special-code range for an ANSI table.
     #[inline]
-    pub(crate) fn ansi_code_range(&self) -> AnsiCodeRange {
+    pub fn ansi_code_range(&self) -> AnsiCodeRange {
         self.ansi_codes
     }
 

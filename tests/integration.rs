@@ -23,7 +23,7 @@ use nsis::{
         EW_INVALID_OPCODE, EW_LOCKWINDOW, EW_LOG, EW_PUSHPOP, EW_RET, EW_SECTIONSET,
         EW_WRITEUNINSTALLER, NsisVersion,
     },
-    strings::{ShellTarget, StringEncoding, StringSegment},
+    strings::{ShellTarget, StringEncoding, StringSegment, StringTable},
 };
 
 fn fixture_bytes(name: &str) -> &'static [u8] {
@@ -135,6 +135,36 @@ fn full_featured_sections() {
         .unwrap_or_default();
     assert_eq!(name0, "Core Files");
     assert_eq!(name1, "Optional Docs");
+}
+
+#[test]
+fn the_string_table_reads_from_the_shared_header_after_the_installer() {
+    let inst = parse_fixture("full_featured.exe");
+    let offsets: Vec<i32> = inst
+        .sections()
+        .map(|section| section.unwrap().name_ptr())
+        .collect();
+    let expected: Vec<String> = offsets
+        .iter()
+        .map(|&offset| inst.read_string(offset).unwrap().to_string())
+        .collect();
+    assert!(expected.iter().any(|name| name == "Core Files"));
+    let layout = inst.string_table();
+    let (base, encoding, codes, vars) = (
+        layout.base(),
+        layout.encoding(),
+        layout.ansi_code_range(),
+        layout.internal_vars(),
+    );
+    let header = inst.header_bytes();
+    assert_eq!(&header[..], inst.header_data());
+    drop(inst);
+    let table = StringTable::new(&header, base, encoding, codes, vars);
+    let read: Vec<String> = offsets
+        .iter()
+        .map(|&offset| table.read(offset).unwrap().to_string())
+        .collect();
+    assert_eq!(read, expected);
 }
 
 #[test]
