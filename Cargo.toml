@@ -27,9 +27,10 @@ arithmetic_side_effects = "deny"
 indexing_slicing = "deny"
 
 [dependencies]
+bytes = "1.12.2"
 goblin = "0.10.7"
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
-lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", "optimization"] }
+lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "optimization"] }
 
 [dev-dependencies]
 proptest = "1.12.0"

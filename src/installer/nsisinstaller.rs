@@ -3,6 +3,8 @@
 use core::fmt::Write as _;
 use std::sync::OnceLock;
 
+use bytes::Bytes;
+
 use crate::{
     addressmap::PeOverlay,
     decompress::{self, CompressionMethod, CompressionMode, DecodeLimit},
@@ -231,7 +233,7 @@ pub struct NsisInstaller<'a> {
     /// Byte offset of the FirstHeader within the file.
     first_header_file_offset: usize,
     /// Decompressed header data (owned).
-    header_data: Blob<Vec<u8>>,
+    header_data: Blob<Bytes>,
     /// Detected compression method.
     compression: CompressionMethod,
     /// Detected compression mode.
@@ -697,7 +699,7 @@ impl<'a> NsisInstaller<'a> {
         Ok(Self {
             file: Blob(file),
             first_header_file_offset,
-            header_data: Blob(header_data),
+            header_data: Blob(Bytes::from(header_data)),
             compression,
             mode,
             version,
@@ -815,6 +817,14 @@ impl<'a> NsisInstaller<'a> {
     #[inline]
     pub fn header_data(&self) -> &[u8] {
         &self.header_data
+    }
+
+    /// Returns the decompressed header data as a shared buffer, for a reader
+    /// that outlives the installer: its strings are read from it by a
+    /// [`StringTable`] built from [`Self::string_table`]'s layout.
+    #[inline]
+    pub fn header_bytes(&self) -> Bytes {
+        self.header_data.0.clone()
     }
 
     /// Returns the original file bytes.
