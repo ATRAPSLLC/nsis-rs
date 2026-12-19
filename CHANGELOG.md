@@ -5,6 +5,27 @@ All notable changes to the `nsis` crate are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.4] - 2026-12-19
+
+### Added
+
+- `NsisInstaller::header_bytes` returns the decompressed header block as a
+  shared `bytes::Bytes` buffer, so a reader can keep the strings after the
+  installer is dropped. Cloning it does not copy the header.
+- `StringTable::base` returns the string table's offset within the header
+  block, and `StringTable::ansi_code_range` is now public. With
+  `encoding` and `internal_vars`, they are the layout `StringTable::new`
+  needs to rebuild the table over `header_bytes`.
+
+### Changed
+
+- The decompressed header block is held as `bytes::Bytes` in place of a
+  `Vec<u8>`. `NsisInstaller::header_data` still returns `&[u8]`.
+- `bytes` is a new dependency, and part of the public API through
+  `header_bytes`.
+- Updated `lzma-rust2` to 0.26 and refreshed the lockfile, including
+  `zlib-rs` 0.6.10 under `flate2`.
+
 ## [0.6.3] - 2026-12-11
 
 ### Added

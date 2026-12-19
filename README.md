@@ -13,7 +13,8 @@ Built for **malware analysis** and **reverse engineering**.
   from an overlay or first-header offset the caller already knows
 - Decompress header blocks (deflate, bzip2, LZMA) in solid and non-solid modes
 - Iterate sections, pages, bytecode entries, language tables, and embedded files
-- Decode NSIS string tables (ANSI, Unicode, Jim Park fork encoding) with variable and shell folder resolution
+- Decode NSIS string tables (ANSI, Unicode, Jim Park fork encoding) with variable and shell folder resolution,
+  and keep reading them from the shared header buffer after the installer is dropped
 - Resolve language strings to a chosen language's text, including the installer `Name` and caption
 - Version-aware opcode lookup across every NSIS generation - see below
 - Name the `.nsi` script command each entry compiles from (`SetOutPath` or
